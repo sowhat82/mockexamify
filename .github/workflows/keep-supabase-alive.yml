@@ -6,10 +6,16 @@ on:
     - cron: '0 8 * * *'
   workflow_dispatch: # Allow manual trigger
 
+permissions:
+  contents: write
+
 jobs:
   ping-supabase:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Ping Supabase
         run: |
           if [ -z "${{ secrets.SUPABASE_URL }}" ]; then
@@ -47,3 +53,25 @@ jobs:
             cat /tmp/response.txt
             exit 1
           fi
+
+      - name: Weekly heartbeat commit
+        continue-on-error: true
+        run: |
+          # GitHub disables scheduled workflows after 60 days with no repo
+          # activity, and scheduled runs alone do not count as activity.
+          # A small commit once a week keeps the repo active so this
+          # workflow stays enabled. The ping above is unaffected.
+          if [ "$(date -u +%u)" != "7" ]; then
+            echo "Not Sunday, skipping heartbeat commit."
+            exit 0
+          fi
+          echo "Last keep-alive heartbeat: $(date -u +%Y-%m-%dT%H:%M:%SZ)" > .github/last-keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .github/last-keepalive.txt
+          if git diff --cached --quiet; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git commit -m "chore: weekly keep-alive heartbeat [skip ci]"
+          git push
